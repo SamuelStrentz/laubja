@@ -1,0 +1,30 @@
+name: Déploiement et données
+on:
+  push: { branches: [main] }
+  schedule: [{ cron: '17 5 10 * *' }]
+  workflow_dispatch:
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.site.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Mettre à jour les données (chaque mois, à la demande, ou si elles sont vides)
+        run: |
+          if [ "${{ github.event_name }}" != "push" ] || [ "$(cat data/communes.json)" = "[]" ]; then
+            node outils/maj-donnees.mjs
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data && (git diff --cached --quiet || (git commit -m "Données du $(date +%d/%m/%Y)" && git pull --rebase && git push))
+          fi
+      - name: Préparer le site
+        run: mkdir _site && cp -r index.html manifest.webmanifest sw.js css js data icons polices CHANGELOG.md _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: site
+        uses: actions/deploy-pages@v4
