@@ -6,6 +6,12 @@
 - Piste : alertes sur un seuil de taux, de nouveaux prix ou la fin d'une aide
 - Piste : score par commune avec des priorités propres à chacun
 
+## 0.2.1 — 2026-12-23 — Épargne réservée à la maison
+### Nouveautés
+- Durée estimée avant que l'apport couvre les frais d'achat
+### Correctifs
+- Seule l'épargne mensuelle destinée à la maison compte dans les projections, et non toute l'épargne du foyer
+
 ## 0.2.0 — 2026-12-23 — Lecture au premier coup d'œil
 ### Nouveautés
 - Accueil qui commence par le prix d'achat maximum et l'apport manquant

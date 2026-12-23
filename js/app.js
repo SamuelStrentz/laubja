@@ -3,7 +3,7 @@ import { simple, texteDeHtml, lireAnnonce, nbTrouves } from './analyse.js';
 import { etat, charger, garder, importer, exporter, PROFIL_VIDE } from './store.js';
 import { tracer, moisLisible } from './graphe.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const vue = $('#vue');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -100,37 +100,40 @@ const coche = (k, l, v) => `<label class="coche large"><input type="checkbox" da
 const lireChamp = e => e.type === 'checkbox' ? e.checked : e.type === 'number' ? (e.value === '' ? '' : Math.max(0, +e.value)) : e.value;
 const effetLevier = l => [l.score ? `${l.score > 0 ? '+' : '−'}${Math.abs(l.score)} point${Math.abs(l.score) > 1 ? 's' : ''}` : '', l.budget >= 500 ? `+${rond(l.budget)} de budget` : ''].filter(Boolean).join(', ') || 'Peu d’effet';
 
+const dureeLisible = m => { const a = Math.floor(m / 12), r = m % 12; return [a ? `${a} an${a > 1 ? 's' : ''}` : '', r ? `${r} mois` : ''].filter(Boolean).join(' et '); };
+
 function profil() {
   if (!etat.profil) {
     vue.innerHTML = '<h1>Mon profil emprunteur</h1><p>Vos données restent sur ce téléphone. Elles ne sont jamais envoyées sur GitHub.</p><div class="carte rang"><label class="btn fort lien">Importer mon profil<input type="file" accept=".json,application/json" id="fichier" hidden></label><button class="btn" id="vide">Partir d’un profil vide</button></div>';
     $('#vide').onclick = () => { etat.profil = { ...PROFIL_VIDE }; sauver(); location.hash = 'donnees'; }; brancherImport(); return;
   }
-  const p = P(), a = aidesActives(), s = C.scoreProfil(p, a), [premier, ...autres] = C.leviers(p, a).sort((x, y) => y.score - x.score || y.budget - x.budget), marge = usure() - (p.tauxEffectif + +p.assurance + .2);
+  const p = P(), a = aidesActives(), s = C.scoreProfil(p, a), l = C.leviers(p, a), epargne = C.epargneMaison(p), premier = epargne ? l[0] : null, autres = epargne ? l.slice(1) : l, attente = C.moisAvantFrais(p, a), marge = usure() - (p.tauxEffectif + +p.assurance + .2);
   vue.innerHTML = `<div class="titre"><h1>Mon profil emprunteur</h1>${boutonInfo('profil')}</div>
   <div class="carte"><div class="score"><b class="num">${s.score}</b><span>/100</span><span class="verdict">${mentionProfil(s.score)}</span></div>${jauge(s.score / 100)}
   <div class="chiffres trois"><div><span>Prix maximum</span><b>${rond(s.budget)}</b></div><div><span>Apport</span><b>${eu(s.f.apport)}</b></div><div><span>Frais à couvrir</span><b>${rond(s.f.frais)}</b></div></div></div>
   ${marge < .3 ? `<div class="avis attention">Votre taux global approche du maximum légal (${dec(usure(), 2)} %) : la banque pourrait refuser.</div>` : ''}
-  <div class="carte priorite"><span class="petit">À faire en priorité</span><h2>${h(premier.texte)}</h2><p>${effetLevier(premier)}</p></div>
+  <div class="carte priorite"><span class="petit">À faire en priorité</span>${premier ? `<h2>${h(premier.texte)}</h2><p>${effetLevier(premier)}</p>${attente ? `<p class="suite">À ce rythme, les frais sont couverts dans environ ${dureeLisible(attente)}.</p>` : ''}` : '<h2>Indiquez ce que vous épargnez chaque mois pour la maison</h2><p><a href="#donnees/epargne">Le renseigner maintenant</a></p>'}</div>
   <p><a class="btn fort lien plein" href="#donnees">Modifier mes données</a></p>
   <details><summary>Autres pistes</summary><div>${autres.map(l => `<div class="crit"><h3>${h(l.texte)}</h3><p class="petit doux">${effetLevier(l)}</p></div>`).join('')}</div></details>
   <details><summary>Pourquoi ce score</summary><div>${s.limite ? `<div class="avis attention">${h(s.limite)}</div>` : ''}${s.lignes.map(critere).join('')}</div></details>`;
 }
 
-function donnees() {
+function donnees(bloc) {
   if (!etat.profil) { location.hash = 'profil'; return; }
   const p = etat.profil, n = (k, l, o) => num(k, l, { v: p[k], ...o }), un = p.prenom1 || 'Emprunteur 1', deux = p.prenom2 || 'Emprunteur 2';
   const contrats = [['cdi', 'CDI'], ['fonctionnaire', 'Fonctionnaire'], ['independant', 'Indépendant'], ['cdd', 'CDD ou intérim'], ['aucun', 'Sans emploi']];
   vue.innerHTML = `<p><a href="#profil">Retour au profil</a></p><h1>Mes données</h1><div id="direct" role="status"></div><div id="formulaire">
-  <details open><summary>Mon budget</summary><div class="champs">${n('mensualiteCible', 'Mensualité souhaitée (€)')}${n('mensualiteMax', 'Mensualité maximum (€)')}${n('apport', 'Apport (€)')}${n('duree', 'Durée (années)')}${n('taux', 'Taux (%)', { ph: `Marché : ${dec(tauxMarche(), 2)}` })}${n('assurance', 'Assurance (% par an)')}</div></details>
+  <details open><summary>Mon budget</summary><div class="champs">${n('mensualiteCible', 'Mensualité souhaitée (€)')}${n('mensualiteMax', 'Mensualité maximum (€)')}${n('apport', 'Apport pour la maison (€)')}${n('duree', 'Durée (années)')}${n('taux', 'Taux (%)', { ph: `Marché : ${dec(tauxMarche(), 2)}` })}${n('assurance', 'Assurance (% par an)')}</div></details>
   <details><summary>La maison recherchée</summary><div class="champs">${n('surfaceMin', 'Surface minimum (m²)')}${n('chambresMin', 'Chambres minimum')}${n('terrainMin', 'Terrain minimum (m²)')}${sel('zone', 'Zone de la commune', p.zone, [['C', 'Zone C'], ['B2', 'Zone B2']])}</div></details>
   <details><summary>Revenus et emplois</summary><div class="champs">${n('salaire1', `Salaire net, ${h(un)} (€)`)}${n('salaire2', `Salaire net, ${h(deux)} (€)`)}${sel('contrat1', `Contrat, ${h(un)}`, p.contrat1, contrats)}${sel('contrat2', `Contrat, ${h(deux)}`, p.contrat2, contrats)}${n('anciennete1', `Ancienneté, ${h(un)} (années)`)}${n('anciennete2', `Ancienneté, ${h(deux)} (années)`)}${n('primes1', `Primes, ${h(un)} (mois de salaire)`)}${n('primes2', `Primes, ${h(deux)} (mois de salaire)`)}${coche('compterPrimes', 'Compter les primes dans les revenus', p.compterPrimes)}${n('rfr1', `Revenu fiscal, ${h(un)} (€)`)}${n('rfr2', `Revenu fiscal, ${h(deux)} (€)`)}${n('locatifs', 'Revenus locatifs (€/mois)')}</div></details>
-  <details><summary>Épargne et charges</summary><div class="champs">${n('epargne', 'Épargne totale (€)')}${n('loyer', 'Loyer actuel (€)')}${n('epargneMois1', `Épargne mensuelle, ${h(un)} (€)`)}${n('epargneMois2', `Épargne mensuelle, ${h(deux)} (€)`)}${n('credits', 'Crédits et LOA (€/mois)')}${coche('incidents', 'Incidents bancaires ou découverts récents', p.incidents)}</div></details>
+  <details id="epargne"><summary>Épargne et charges</summary><div class="champs">${n('epargne', 'Épargne totale, tous projets (€)')}${n('loyer', 'Loyer actuel (€)')}${n('epargneMaison1', `Épargne pour la maison, ${h(un)} (€/mois)`)}${n('epargneMaison2', `Épargne pour la maison, ${h(deux)} (€/mois)`)}${n('credits', 'Crédits et LOA (€/mois)')}${coche('incidents', 'Incidents bancaires ou découverts récents', p.incidents)}</div></details>
   <details><summary>Situation</summary><div class="champs">${txt('prenom1', 'Premier prénom', { v: p.prenom1 })}${txt('prenom2', 'Second prénom', { v: p.prenom2 })}${n('enfants', 'Enfants à charge')}${sel('situation', 'Situation', p.situation, [['concubinage', 'Concubinage'], ['pacs', 'PACS'], ['mariage', 'Mariage'], ['seul', 'Célibataire']])}${coche('primo', 'Jamais propriétaire, ou plus depuis 2 ans', p.primo)}</div></details></div>
   <details><summary>Sauvegarde et partage</summary><div><p class="petit doux">Le fichier exporté sert à changer de téléphone ou à partager le dossier à deux. Un import remplace les données présentes.</p><div class="rang"><button class="btn" id="export">Exporter</button><label class="btn lien">Importer<input type="file" accept=".json,application/json" id="fichier" hidden></label></div></div></details>`;
   const direct = () => { const s = C.scoreProfil(P(), aidesActives()); $('#direct').innerHTML = `<span><b class="num">${s.score}</b>/100</span><span>Jusqu’à <b class="num">${rond(s.budget)}</b></span>`; };
   $('#formulaire').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; p[k] = lireChamp(e.target); sauver(); direct(); });
   $('#export').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exporter()], { type: 'application/json' })); a.download = 'mon-dossier-laubja.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   brancherImport(); direct();
+  if (bloc === 'epargne') { $('#epargne').open = true; setTimeout(() => $('#epargne').scrollIntoView({ block: 'center' })); }
 }
 function brancherImport() { $('#fichier').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (etat.profil && !confirm('Remplacer les données présentes par celles du fichier ?')) { e.target.value = ''; return; } try { importer(await f.text()); dire('Profil importé'); } catch { dire('Ce fichier n’est pas un dossier Laubja'); return; } if (location.hash === '#profil') profil(); else location.hash = 'profil'; }; }
 
@@ -276,7 +279,7 @@ async function aller(partage) {
   const [r, id] = (location.hash.slice(1) || 'accueil').split('/'), ici = { maison: 'maisons', donnees: 'profil' }[r] || r;
   $('#barre').innerHTML = BARRE.map(([k, t, d]) => `<a href="#${k}" ${k === ici ? 'aria-current="page"' : ''}>${ic(d)}${t}</a>`).join('');
   marche.redessiner = null;
-  await ({ accueil, profil, donnees, marche: () => marche(id), aides, maisons: () => maisons(partage), maison: () => maison(id) }[r] || accueil)();
+  await ({ accueil, profil, donnees: () => donnees(id), marche: () => marche(id), aides, maisons: () => maisons(partage), maison: () => maison(id) }[r] || accueil)();
   if (dernier !== undefined && dernier !== location.hash) { scrollTo(0, 0); vue.focus({ preventScroll: true }); } dernier = location.hash;
 }
 let largeur = innerWidth;

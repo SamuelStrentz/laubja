@@ -76,12 +76,23 @@ export function scoreProfil(p, aides = {}) {
   return { score: Math.round(score), lignes, limite, budget, f, taux, reste, mens };
 }
 
+// Seule l'épargne mensuelle réservée à la maison augmente l'apport.
+export const epargneMaison = p => n(p.epargneMaison1) + n(p.epargneMaison2);
+const plusTard = (p, mois) => ({ ...p, apport: n(p.apport) + epargneMaison(p) * mois, epargne: n(p.epargne) + epargneMaison(p) * mois });
+
+// Nombre de mois avant que l'apport couvre les frais (null au-delà de 15 ans ou sans épargne).
+export function moisAvantFrais(p, aides) {
+  if (!epargneMaison(p)) return null;
+  for (let m = 0; m <= 180; m++) { const f = scoreProfil(plusTard(p, m), aides).f; if (f.apport >= f.frais) return m; }
+  return null;
+}
+
+// Le premier levier est la priorité affichée.
 export function leviers(p, aides) {
-  const base = scoreProfil(p, aides), essais = [];
-  const manque = base.f.frais - base.f.apport, dispo = Math.floor((n(p.epargne) - n(p.apport) - 3 * n(p.mensualiteMax)) / 100) * 100, eparMois = n(p.epargneMois1) + n(p.epargneMois2);
-  if (dispo > 0) { const plus = manque > 0 ? Math.min(dispo, Math.ceil(manque / 500 + 1) * 500) : dispo;
-    essais.push([`Mettre ${Math.round(plus).toLocaleString('fr-FR')} € d’épargne en plus dans l’apport, en gardant 3 mensualités d’avance`, { apport: n(p.apport) + plus }]); }
-  if (eparMois) essais.push([`Épargner 12 mois de plus (${(eparMois * 12).toLocaleString('fr-FR')} €)`, { apport: n(p.apport) + eparMois * 12, epargne: n(p.epargne) + eparMois * 12 }]);
+  const base = scoreProfil(p, aides), essais = [], eu = x => Math.round(x).toLocaleString('fr-FR');
+  const manque = base.f.frais - base.f.apport, dispo = Math.floor((n(p.epargne) - n(p.apport) - 3 * n(p.mensualiteMax)) / 100) * 100, mois = epargneMaison(p);
+  if (mois) essais.push([`Continuer à épargner ${eu(mois)} € par mois pour la maison pendant un an (${eu(mois * 12)} €)`, plusTard(p, 12)]);
+  if (dispo > 0) essais.push([`Prendre ${eu(manque > 0 ? Math.min(dispo, Math.ceil(manque / 500 + 1) * 500) : dispo)} € dans votre autre épargne, en gardant 3 mensualités d’avance`, { apport: n(p.apport) + (manque > 0 ? Math.min(dispo, Math.ceil(manque / 500 + 1) * 500) : dispo) }]);
   if (n(p.credits)) essais.push(['Ne plus avoir de crédit ni de LOA en cours', { credits: 0 }]);
   essais.push(['Obtenir un taux inférieur de 0,30 point', { tauxEffectif: p.tauxEffectif - .3 }]);
   return essais.map(([texte, x]) => { const s = scoreProfil({ ...p, ...x }, aides); return { texte, score: s.score - base.score, budget: s.budget - base.budget }; });
