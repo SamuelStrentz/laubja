@@ -1,7 +1,9 @@
 // Mise à jour mensuelle des données publiques. Aucune dépendance : node outils/maj-donnees.mjs
 // Chaque source est indépendante : si l'une échoue, ses anciennes données restent en place.
 import { readFile, writeFile } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
+import { createGunzip } from 'node:zlib';
+import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
 import { km, mediane } from '../js/calc.js';
 
 const DEP = '07', dossier = new URL('../data/', import.meta.url);
@@ -15,7 +17,7 @@ async function charger(url, type = 'json') {
       const r = await fetch(url, { signal: AbortSignal.timeout(120000), headers: { accept: type === 'json' ? 'application/json' : '*/*' } });
       if (r.status === 404) return null;
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return type === 'json' ? await r.json() : type === 'texte' ? await r.text() : Buffer.from(await r.arrayBuffer());
+      return type === 'json' ? await r.json() : await r.text();
     } catch (e) { if (essai === 3) throw new Error(`${new URL(url).host} : ${e.message}`); await pause(essai * 3000); }
   }
 }
@@ -71,14 +73,32 @@ export function ventesMaisons(lignes) {
 }
 const reculer = (iso, mois) => { const d = new Date(iso); d.setUTCMonth(d.getUTCMonth() - mois); return d.toISOString().slice(0, 10); };
 
+// Fichiers nationaux publiés en avril et octobre : full-2025.csv.gz, full-2026-s1.csv.gz…
+async function fichiersVentes() {
+  const jeu = await charger('https://www.data.gouv.fr/api/1/datasets/5cc1b94a634f4165e96436c1/');
+  const urls = (jeu?.resources || []).map(r => r.url).filter(u => /^https:\/\/static\.data\.gouv\.fr\/.*\/full-\d{4}(-s\d)?\.csv\.gz$/.test(u)).sort((a, b) => a.split('/').pop() < b.split('/').pop() ? -1 : 1);
+  if (urls.length < 4) throw new Error(`fichiers de ventes introuvables (${urls.length})`);
+  return urls;
+}
+// Lecture au fil de l'eau : seules les lignes du département sont gardées en mémoire.
+async function lignesDepartement(url) {
+  for (let essai = 1; ; essai++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(600000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const flux = Readable.fromWeb(r.body), gz = createGunzip(); flux.on('error', e => gz.destroy(e));
+      let tete = null; const garde = [];
+      for await (const l of createInterface({ input: flux.pipe(gz), crlfDelay: Infinity })) { if (!tete) tete = l; else if (l.includes(`,${DEP},`)) garde.push(l); }
+      return csv([tete, ...garde].join('\n')).filter(l => l.code_departement === DEP);
+    } catch (e) { if (essai === 3) throw new Error(`${url.split('/').pop()} : ${e.message}`); await pause(essai * 5000); }
+  }
+}
+
 async function majCommunes() {
   const liste = await charger(`https://geo.api.gouv.fr/departements/${DEP}/communes?fields=nom,code,codesPostaux,centre,population&format=json`);
   if (!liste?.length) throw new Error('liste des communes vide');
-  const an = new Date().getFullYear(), ventes = [];
-  for (let a = an - 5; a <= an; a++) {
-    const gz = await charger(`https://files.data.gouv.fr/geo-dvf/latest/csv/${a}/departements/${DEP}.csv.gz`, 'binaire');
-    if (gz) for (const v of ventesMaisons(csv(gunzipSync(gz).toString('utf8')))) ventes.push(v);
-  }
+  const fichiers = await fichiersVentes(), ventes = [];
+  for (const f of fichiers) for (const v of ventesMaisons(await lignesDepartement(f))) ventes.push(v);
   if (ventes.length < 1000) throw new Error(`seulement ${ventes.length} ventes lues`);
   ventes.sort((a, b) => a[0] < b[0] ? -1 : 1);
   const fin = ventes.at(-1)[0], d36 = reculer(fin, 36), d24 = reculer(fin, 24), d48 = reculer(fin, 48);
@@ -91,7 +111,7 @@ async function majCommunes() {
     return { code: c.code, nom: c.nom, cp: c.codesPostaux, pop: c.population, lat, lon,
       aubenas: Math.round(km([lat, lon], [44.6197, 4.3903])), privas: Math.round(km([lat, lon], [44.7353, 4.5992])),
       ventes: rec.length, prixM2: rec.length >= 3 ? Math.round(m2(rec)) : null, prixMedian: rec.length >= 3 ? Math.round(mediane(rec.map(x => x[2]))) : null,
-      evolution: a.length >= 5 && b.length >= 5 ? +((m2(a) / m2(b) - 1) * 100).toFixed(1) : null,
+      evolution: a.length >= 20 && b.length >= 20 ? +((m2(a) / m2(b) - 1) * 100).toFixed(1) : null,
       risques: anciens[c.code]?.risques, radon: anciens[c.code]?.radon, sismicite: anciens[c.code]?.sismicite };
   });
   await ecrire('communes.json', communes);

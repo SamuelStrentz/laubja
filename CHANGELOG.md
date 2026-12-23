@@ -6,6 +6,21 @@
 - Piste : alertes sur un seuil de taux, de nouveaux prix ou la fin d'une aide
 - Piste : score par commune avec des priorités propres à chacun
 
+## 0.2.0 — 2026-12-23 — Lecture au premier coup d'œil
+### Nouveautés
+- Accueil qui commence par le prix d'achat maximum et l'apport manquant
+- Profil réduit au score, au budget et à une action prioritaire, avec les données à modifier dans un écran à part
+- Marché en deux onglets, Taux et Prix, avec une phrase de synthèse
+- Une seule courbe de taux par défaut, les autres s'ajoutent d'un appui
+- Prix affichés pour une maison de la surface recherchée, avec un repère de budget par commune
+- Aides triées selon leur accès, celles qui sont refusées sont repliées
+- Maison jugée en trois feux : prix, budget et état du bien
+- Sources et méthode regroupées derrière un bouton d'information
+- Publication automatique des nouvelles versions sur Isara
+### Correctifs
+- Ventes du premier semestre 2026 ajoutées, avec les nouveaux fichiers officiels
+- Évolution des prix masquée quand il y a trop peu de ventes pour être fiable
+
 ## 0.1.0 — 2026-12-23 — Première version
 ### Nouveautés
 - Accueil « Je veux consulter » : profil emprunteur, marché, aides et vérification d'une maison

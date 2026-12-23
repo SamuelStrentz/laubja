@@ -11,11 +11,12 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.site.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Mettre à jour les données (chaque mois, à la demande, ou si elles sont vides)
+      - name: Mettre à jour les données (chaque mois, à la demande, ou si la récupération change)
         run: |
-          if [ "${{ github.event_name }}" != "push" ] || [ "$(cat data/communes.json)" = "[]" ]; then
+          if [ "${{ github.event_name }}" != "push" ] || [ "$(cat data/communes.json)" = "[]" ] || git diff --name-only HEAD^ HEAD | grep -q '^outils/'; then
             node outils/maj-donnees.mjs
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
